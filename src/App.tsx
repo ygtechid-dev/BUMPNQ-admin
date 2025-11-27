@@ -41,6 +41,8 @@ import OvertimeRequestManagement from "./pages/DataOvertime/OvertimeRequestManag
 import ShiftManagement from "./pages/DataShift/ShiftManagement";
 import PayslipManagement from "./pages/DataPayslip/PayslipManagement";
 import InformationManagement from "./pages/InformationManagement.tsx/InformationManagement";
+import TaskManagementTable from "./pages/TaskManagementTable/TaskManagementTable";
+import TaskReportPage from "./pages/TaskReportDashboard/TaskReportDashboard";
 
 export default function App() {
   console.log('🚀 App: Starting application...');
@@ -72,7 +74,11 @@ export default function App() {
             <Route path="data-overtime" element={<OvertimeRequestManagement />} />
             <Route path="data-kupon" element={<KuponManagementTable />} />
             <Route path="data-shifting" element={<ShiftManagement />} />
+            <Route path="data-task" element={<TaskManagementTable />} />
+
             <Route path="data-transaksi" element={<DataTransaksi />} />
+            <Route path="data-taskreport" element={<TaskReportPage />} />
+
             <Route path="data-waitinglist" element={<DataWaitingList />} />
             <Route path="data-produk" element={<ProductManagementTable />} />
             <Route path="data-transaksi-self" element={<TransactionDataTable />} />

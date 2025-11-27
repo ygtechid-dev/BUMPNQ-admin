@@ -59,6 +59,16 @@ const AppSidebar: React.FC = () => {
       name: "Data Overtime",
       path: "/data-overtime",
     },
+     {
+      icon: <GridIcon />,
+      name: "Data Task",
+      path: "/data-task",
+    },
+      {
+      icon: <GridIcon />,
+      name: "Task Report",
+      path: "/data-taskreport",
+    },
    {
       icon: <GridIcon />,
       name: "Shifting Management",

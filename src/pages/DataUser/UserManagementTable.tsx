@@ -18,6 +18,14 @@ interface User {
   resign_note?: string;
 }
 
+interface AuthUser {
+  id: number;
+  full_name: string;
+  email: string;
+  department?: string;
+}
+
+
 interface ApiResponse {
   users: User[];
   pagination: {
@@ -89,7 +97,7 @@ export default function UserManagementTable() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const { user: authUser } = useAuth();
+ const { user: authUser } = useAuth() as { user: AuthUser | null };
 
   // Fetch users from API with pagination
   const fetchUsers = async (page = 1, limit = itemsPerPage) => {
@@ -104,9 +112,30 @@ export default function UserManagementTable() {
       }
       
       const data: ApiResponse = await response.json();
-      setUsers(data.users);
-      setFilteredUsers(data.users);
-      setTotalItems(data.pagination.total);
+      
+      // ✅ FILTER BERDASARKAN DEPARTMENT
+      let filteredData = data.users;
+      
+      if (authUser?.department) {
+        console.log('🔍 Current user department:', authUser.department);
+        
+        // Jika department BUMPNQ, tampilkan semua data
+        if (authUser.department.toUpperCase() === 'BUMPNQ') {
+          console.log('✅ Department BUMPNQ - Showing all users');
+          filteredData = data.users;
+        } else {
+          // Jika bukan BUMPNQ, filter hanya yang department-nya sama
+          console.log('🔒 Filtering by department:', authUser.department);
+          filteredData = data.users.filter(
+            user => user.department?.toUpperCase() === authUser.department?.toUpperCase()
+          );
+          console.log(`✅ Filtered ${filteredData.length} users from ${data.users.length} total`);
+        }
+      }
+      
+      setUsers(filteredData);
+      setFilteredUsers(filteredData);
+      setTotalItems(filteredData.length);
       setCurrentPage(page);
     } catch (error) {
       console.error('Error fetching users:', error);
@@ -611,9 +640,25 @@ const Badge: React.FC<{ children: React.ReactNode; className?: string; title?: s
   return (
     <div className="p-6 bg-gray-50 min-h-screen dark:bg-gray-900">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
-          Manajemen Karyawan
-        </h1>
+        <div className="flex items-center justify-between mb-2">
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+            Manajemen Karyawan
+          </h1>
+          {/* ✅ DEPARTMENT INFO BADGE */}
+          {authUser?.department && (
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-gray-600 dark:text-gray-400">Menampilkan:</span>
+              <span className={`px-3 py-1 rounded-full text-sm font-medium ${
+                authUser.department.toUpperCase() === 'BUMPNQ'
+                  ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300'
+                  : 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300'
+              }`}>
+                <i className={`fas ${authUser.department.toUpperCase() === 'BUMPNQ' ? 'fa-globe' : 'fa-building'} mr-1`}></i>
+                {authUser.department.toUpperCase() === 'BUMPNQ' ? 'Semua Departemen' : `Departemen ${authUser.department}`}
+              </span>
+            </div>
+          )}
+        </div>
         <p className="text-gray-600 dark:text-gray-400">
           Kelola data karyawan dan informasi mereka
         </p>

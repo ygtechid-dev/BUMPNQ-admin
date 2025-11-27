@@ -8,6 +8,7 @@ interface Admin {
   handphone: string;
   email: string;
   admin_role: string;
+  department: string;
   password: string;
 }
 
@@ -195,6 +196,7 @@ export default function AdminManagementTable() {
       admin.namaLengkap?.toLowerCase().includes(term) ||
       admin.handphone?.includes(term) ||
       admin.email?.toLowerCase().includes(term) ||
+      admin.department?.toLowerCase().includes(term) ||
       admin.admin_role?.toLowerCase().includes(term)
     );
     setFilteredAdmins(filtered);
@@ -204,12 +206,13 @@ export default function AdminManagementTable() {
     setIsExporting(true);
     
     try {
-      const headers = ['UID', 'Full Name', 'Phone Number', 'Email', 'Admin Role', 'Export Date'];
+      const headers = ['UID', 'Full Name', 'Phone Number', 'Email', 'Department', 'Admin Role', 'Export Date'];
       const csvData = filteredAdmins.map(admin => [
         admin.uid || '',
         admin.namaLengkap || '',
         admin.handphone || '',
         admin.email || '',
+        admin.department || '',
         admin.admin_role || '',
         new Date().toLocaleDateString('id-ID')
       ]);
@@ -440,7 +443,7 @@ export default function AdminManagementTable() {
 
         <input
           type="text"
-          placeholder="Search by name, phone, email, or role..."
+          placeholder="Search by name, phone, email, department, or role..."
           value={searchTerm}
           onChange={handleSearch}
           className="flex-1 max-w-md px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-800 dark:border-gray-600 dark:text-white"
@@ -501,6 +504,9 @@ export default function AdminManagementTable() {
                   Contact
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  Department
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                   Role
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
@@ -515,7 +521,7 @@ export default function AdminManagementTable() {
             <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-600">
               {filteredAdmins.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
+                  <td colSpan={6} className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
                     {admins.length === 0 ? (
                       <div>
                         <i className="fas fa-database text-4xl mb-4 text-gray-300"></i>
@@ -555,6 +561,11 @@ export default function AdminManagementTable() {
                         <div className="text-sm text-gray-500 dark:text-gray-400">
                           {admin.email || 'N/A'}
                         </div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="text-sm text-gray-900 dark:text-white">
+                        {admin.department || 'N/A'}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
@@ -640,6 +651,19 @@ export default function AdminManagementTable() {
                   value={newData.email || ''}
                   onChange={(e) => setNewData({ ...newData, email: e.target.value })}
                   placeholder="Enter email address"
+                />
+              </div>
+              
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Department *
+                </label>
+                <input
+                  type="text"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                  value={newData.department || ''}
+                  onChange={(e) => setNewData({ ...newData, department: e.target.value })}
+                  placeholder="Enter department (e.g., IT, HR, Finance)"
                 />
               </div>
               
@@ -734,6 +758,19 @@ export default function AdminManagementTable() {
               
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Department
+                </label>
+                <input
+                  type="text"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                  value={newData.department || ''}
+                  onChange={(e) => setNewData({ ...newData, department: e.target.value })}
+                  placeholder="Enter department"
+                />
+              </div>
+              
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   Admin Role
                 </label>
                 <select
@@ -808,6 +845,11 @@ export default function AdminManagementTable() {
               <div>
                 <span className="font-medium text-gray-700 dark:text-gray-300">Email:</span>
                 <span className="ml-2 text-gray-900 dark:text-white">{selectedAdmin.email || 'N/A'}</span>
+              </div>
+              
+              <div>
+                <span className="font-medium text-gray-700 dark:text-gray-300">Department:</span>
+                <span className="ml-2 text-gray-900 dark:text-white">{selectedAdmin.department || 'N/A'}</span>
               </div>
               
               <div>

@@ -259,87 +259,181 @@ export default function PayslipManagement() {
     }
   };
 
-  const handleBulkImport = async () => {
-    if (!selectedFile) {
-      alert('Please select a file first');
-      return;
+ // Fungsi download template yang diperbaiki - menggunakan kolom terpisah untuk components
+const downloadTemplate = () => {
+  const template = [
+    {
+      employee_id: 'EMP001',
+      period_start: '2025-01-01',
+      period_end: '2025-01-31',
+      basic_salary: 5000000,
+      tax: 500000,
+      notes: 'January 2025 Salary',
+      // Earnings - sampai 5 kolom
+      earning_1_name: 'Transport Allowance',
+      earning_1_amount: 500000,
+      earning_2_name: 'Meal Allowance',
+      earning_2_amount: 300000,
+      earning_3_name: '',
+      earning_3_amount: 0,
+      earning_4_name: '',
+      earning_4_amount: 0,
+      earning_5_name: '',
+      earning_5_amount: 0,
+      // Deductions - sampai 5 kolom
+      deduction_1_name: 'Insurance',
+      deduction_1_amount: 200000,
+      deduction_2_name: 'Loan Payment',
+      deduction_2_amount: 100000,
+      deduction_3_name: '',
+      deduction_3_amount: 0,
+      deduction_4_name: '',
+      deduction_4_amount: 0,
+      deduction_5_name: '',
+      deduction_5_amount: 0,
+    },
+    {
+      employee_id: 'EMP002',
+      period_start: '2025-01-01',
+      period_end: '2025-01-31',
+      basic_salary: 7000000,
+      tax: 700000,
+      notes: 'January 2025 Salary',
+      // Earnings
+      earning_1_name: 'Transport Allowance',
+      earning_1_amount: 500000,
+      earning_2_name: 'Performance Bonus',
+      earning_2_amount: 1000000,
+      earning_3_name: '',
+      earning_3_amount: 0,
+      earning_4_name: '',
+      earning_4_amount: 0,
+      earning_5_name: '',
+      earning_5_amount: 0,
+      // Deductions
+      deduction_1_name: 'Insurance',
+      deduction_1_amount: 250000,
+      deduction_2_name: '',
+      deduction_2_amount: 0,
+      deduction_3_name: '',
+      deduction_3_amount: 0,
+      deduction_4_name: '',
+      deduction_4_amount: 0,
+      deduction_5_name: '',
+      deduction_5_amount: 0,
     }
-    
-    try {
-      setProcessing(true);
-      const formData = new FormData();
-      formData.append('file', selectedFile);
-      
-      const response = await fetch(`${API_BASE}/api/payslips/bulk-insert`, {
-        method: 'POST',
-        body: formData
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        alert(`Successfully imported ${data.count} payslips`);
-        setShowBulkImportModal(false);
-        setSelectedFile(null);
-        fetchPayslips();
-      } else {
-        alert('Failed to import payslips');
-      }
-    } catch (error) {
-      console.error('Error importing payslips:', error);
-      alert('Failed to import payslips');
-    } finally {
-      setProcessing(false);
-    }
-  };
+  ];
+  
+  const ws = XLSX.utils.json_to_sheet(template);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Payslips');
+  
+  // Add column widths
+  ws['!cols'] = [
+    { wch: 15 },  // employee_id
+    { wch: 15 },  // period_start
+    { wch: 15 },  // period_end
+    { wch: 15 },  // basic_salary
+    { wch: 12 },  // tax
+    { wch: 30 },  // notes
+    // Earnings
+    { wch: 25 },  // earning_1_name
+    { wch: 15 },  // earning_1_amount
+    { wch: 25 },  // earning_2_name
+    { wch: 15 },  // earning_2_amount
+    { wch: 25 },  // earning_3_name
+    { wch: 15 },  // earning_3_amount
+    { wch: 25 },  // earning_4_name
+    { wch: 15 },  // earning_4_amount
+    { wch: 25 },  // earning_5_name
+    { wch: 15 },  // earning_5_amount
+    // Deductions
+    { wch: 25 },  // deduction_1_name
+    { wch: 15 },  // deduction_1_amount
+    { wch: 25 },  // deduction_2_name
+    { wch: 15 },  // deduction_2_amount
+    { wch: 25 },  // deduction_3_name
+    { wch: 15 },  // deduction_3_amount
+    { wch: 25 },  // deduction_4_name
+    { wch: 15 },  // deduction_4_amount
+    { wch: 25 },  // deduction_5_name
+    { wch: 15 },  // deduction_5_amount
+  ];
+  
+  XLSX.writeFile(wb, 'payslip_template.xlsx');
+};
 
-  const downloadTemplate = () => {
-    const template = [
-      {
-        employee_id: 'EMP001',
-        period_start: '2025-01-01',
-        period_end: '2025-01-31',
-        basic_salary: 5000000,
-        tax: 500000,
-        notes: 'January 2025 Salary',
-        components: JSON.stringify([
-          { name: 'Transport Allowance', type: 'earning', amount: 500000 },
-          { name: 'Meal Allowance', type: 'earning', amount: 300000 },
-          { name: 'Insurance', type: 'deduction', amount: 200000 },
-          { name: 'Loan Payment', type: 'deduction', amount: 100000 }
-        ])
-      },
-      {
-        employee_id: 'EMP002',
-        period_start: '2025-01-01',
-        period_end: '2025-01-31',
-        basic_salary: 7000000,
-        tax: 700000,
-        notes: 'January 2025 Salary',
-        components: JSON.stringify([
-          { name: 'Transport Allowance', type: 'earning', amount: 500000 },
-          { name: 'Performance Bonus', type: 'earning', amount: 1000000 },
-          { name: 'Insurance', type: 'deduction', amount: 250000 }
-        ])
+// Fungsi untuk handle bulk import yang diperbaiki
+const handleBulkImport = async () => {
+  if (!selectedFile) {
+    alert('Please select a file first');
+    return;
+  }
+
+  // Validasi tipe file
+  const fileExtension = selectedFile.name.split('.').pop()?.toLowerCase();
+  if (!['xlsx', 'xls'].includes(fileExtension || '')) {
+    alert('Please select a valid Excel file (.xlsx or .xls)');
+    return;
+  }
+
+  try {
+    setProcessing(true);
+    
+    // PENTING: Gunakan FormData untuk kirim file
+    const formData = new FormData();
+    formData.append('file', selectedFile); // 'file' harus sesuai dengan upload.single('file') di backend
+    
+    console.log('📤 Uploading file:', selectedFile.name);
+    console.log('📦 File size:', selectedFile.size, 'bytes');
+    
+    const response = await fetch(`${API_BASE}/api/payslips/bulk-insert`, {
+      method: 'POST',
+      body: formData, // Kirim FormData, JANGAN pakai JSON.stringify
+      // JANGAN set Content-Type header, biarkan browser set otomatis untuk multipart/form-data
+    });
+
+    const result = await response.json();
+    console.log('📥 Server response:', result);
+
+    if (!response.ok) {
+      throw new Error(result.error || 'Failed to import payslips');
+    }
+
+    // Handle response sukses
+    if (result.count > 0) {
+      alert(`Successfully imported ${result.count} payslip(s)`);
+      
+      // Tampilkan detail yang dilewati jika ada
+      if (result.skipped > 0) {
+        console.warn(`⚠️ ${result.skipped} row(s) were skipped`);
+        console.log('Skipped details:', result.skippedDetails);
+        
+        // Optional: Tampilkan modal atau alert dengan detail yang dilewati
+        const skippedMessage = result.skippedDetails
+          .map((item: any) => `Row ${item.row || item.index}: ${item.reason}`)
+          .join('\n');
+        
+        alert(`Import completed with warnings:\n\n${result.count} imported successfully\n${result.skipped} skipped\n\nSkipped rows:\n${skippedMessage}`);
       }
-    ];
+      
+      // Refresh data payslips
+      fetchPayslips();
+      
+      // Reset dan tutup modal
+      setSelectedFile(null);
+      setShowBulkImportModal(false);
+    } else {
+      alert('No payslips were imported. Please check your file format.');
+    }
     
-    const ws = XLSX.utils.json_to_sheet(template);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Payslips');
-    
-    // Add column widths
-    ws['!cols'] = [
-      { wch: 15 }, // employee_id
-      { wch: 15 }, // period_start
-      { wch: 15 }, // period_end
-      { wch: 15 }, // basic_salary
-      { wch: 12 }, // tax
-      { wch: 30 }, // notes
-      { wch: 100 } // components
-    ];
-    
-    XLSX.writeFile(wb, 'payslip_template.xlsx');
-  };
+  } catch (error) {
+    console.error('❌ Error importing payslips:', error);
+    alert(`Failed to import: ${error instanceof Error ? error.message : 'Unknown error'}`);
+  } finally {
+    setProcessing(false);
+  }
+};
 
   const downloadPDF = async (payslipId: number) => {
     try {

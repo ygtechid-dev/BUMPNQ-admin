@@ -1,6 +1,6 @@
-
 import React, { useEffect, useState } from "react";
 import * as XLSX from 'xlsx';
+import { useAuth } from "../../context/AuthContext";
 
 interface AttendanceAction {
   time: string | null;
@@ -11,6 +11,13 @@ interface AttendanceAction {
   image?: string | null;
 }
 
+interface AuthUser {
+  id: number;
+  full_name: string;
+  email: string;
+  department?: string;
+}
+
 interface AttendanceRecord {
   id: number;
   date: string;
@@ -18,6 +25,7 @@ interface AttendanceRecord {
   user: {
     full_name: string;
     employee_id: string;
+    department?: string;
   };
   check_in: AttendanceAction;
   check_out: AttendanceAction;
@@ -35,6 +43,7 @@ export default function AttendanceManagementTable() {
   const [selectedRecord, setSelectedRecord] = useState<AttendanceRecord | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showMapModal, setShowMapModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -42,8 +51,44 @@ export default function AttendanceManagementTable() {
   const [endDate, setEndDate] = useState("");
   const [selectedMapData, setSelectedMapData] = useState<{latitude: number, longitude: number, title: string} | null>(null);
   const [exportLoading, setExportLoading] = useState(false);
+  
+  const { user: authUser } = useAuth() as { user: AuthUser | null };
+  const [usersData, setUsersData] = useState<any[]>([]);
 
-  // Fetch attendance data from API
+  // Edit form state
+  const [editFormData, setEditFormData] = useState({
+    date: '',
+    check_in_time: '',
+    check_out_time: '',
+    break_in_time: '',
+    break_out_time: '',
+    check_in_location: '',
+    check_out_location: '',
+    check_in_latitude: '',
+    check_in_longitude: '',
+    check_out_latitude: '',
+    check_out_longitude: '',
+    approved_check_in: '',
+    approved_check_out: '',
+    approved_break_in: '',
+    approved_break_out: '',
+    notes: ''
+  });
+  const [saving, setSaving] = useState(false);
+
+  const fetchUsers = async () => {
+    try {
+      const response = await fetch('https://api.bumpnqweb.my.id/api/users');
+      if (response.ok) {
+        const data = await response.json();
+        setUsersData(data.users || []);
+        console.log('✅ Loaded users data:', data.users?.length || 0);
+      }
+    } catch (error) {
+      console.error('⚠️ Error fetching users:', error);
+    }
+  };
+
   const fetchAttendance = async () => {
     try {
       setLoading(true);
@@ -55,8 +100,37 @@ export default function AttendanceManagementTable() {
       }
       
       const data: ApiResponse = await response.json();
-      setAttendance(data.attendance);
-      setFilteredAttendance(data.attendance);
+      
+      const enrichedAttendance = data.attendance.map(record => {
+        const userData = usersData.find(u => u.employee_id === record.user.employee_id);
+        return {
+          ...record,
+          user: {
+            ...record.user,
+            department: userData?.department || 'Unknown'
+          }
+        };
+      });
+      
+      let filteredData = enrichedAttendance;
+      
+      if (authUser?.department) {
+        console.log('🔍 Current user department:', authUser.department);
+        
+        if (authUser.department.toUpperCase() === 'BUMPNQ') {
+          console.log('✅ Department BUMPNQ - Showing all attendance data');
+          filteredData = enrichedAttendance;
+        } else {
+          console.log('🔒 Filtering by department:', authUser.department);
+          filteredData = enrichedAttendance.filter(
+            record => record.user.department?.toUpperCase() === authUser.department?.toUpperCase()
+          );
+          console.log(`✅ Filtered ${filteredData.length} records from ${enrichedAttendance.length} total`);
+        }
+      }
+      
+      setAttendance(filteredData);
+      setFilteredAttendance(filteredData);
     } catch (error) {
       console.error('Error fetching attendance:', error);
       setError('Failed to fetch attendance data. Please check your connection and try again.');
@@ -66,8 +140,17 @@ export default function AttendanceManagementTable() {
   };
 
   useEffect(() => {
-    fetchAttendance();
+    const initData = async () => {
+      await fetchUsers();
+    };
+    initData();
   }, []);
+
+  useEffect(() => {
+    if (usersData.length > 0) {
+      fetchAttendance();
+    }
+  }, [usersData]);
 
   const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
     const term = e.target.value.toLowerCase();
@@ -88,7 +171,6 @@ export default function AttendanceManagementTable() {
       record.notes.toLowerCase().includes(searchTerm)
     );
 
-    // Apply date range filter
     if (startDate && endDate) {
       filtered = filtered.filter(record => {
         const recordDate = new Date(record.date);
@@ -122,6 +204,113 @@ export default function AttendanceManagementTable() {
       setShowMapModal(true);
     }
   };
+
+  // =================== EDIT FUNCTIONS ===================
+  
+  const handleEdit = (record: AttendanceRecord) => {
+    setSelectedRecord(record);
+    
+    // Format datetime untuk input datetime-local
+    const formatDateTimeForInput = (datetime: string | null) => {
+      if (!datetime) return '';
+      const date = new Date(datetime);
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      const hours = String(date.getHours()).padStart(2, '0');
+      const minutes = String(date.getMinutes()).padStart(2, '0');
+      return `${year}-${month}-${day}T${hours}:${minutes}`;
+    };
+
+    setEditFormData({
+      date: record.date || '',
+      check_in_time: formatDateTimeForInput(record.check_in.time),
+      check_out_time: formatDateTimeForInput(record.check_out.time),
+      break_in_time: formatDateTimeForInput(record.break_in.time),
+      break_out_time: formatDateTimeForInput(record.break_out.time),
+      check_in_location: record.check_in.location || '',
+      check_out_location: record.check_out.location || '',
+      check_in_latitude: record.check_in.latitude?.toString() || '',
+      check_in_longitude: record.check_in.longitude?.toString() || '',
+      check_out_latitude: record.check_out.latitude?.toString() || '',
+      check_out_longitude: record.check_out.longitude?.toString() || '',
+      approved_check_in: record.check_in.status || 'Pending',
+      approved_check_out: record.check_out.status || 'Pending',
+      approved_break_in: record.break_in.status || 'Pending',
+      approved_break_out: record.break_out.status || 'Pending',
+      notes: record.notes || ''
+    });
+    
+    setShowEditModal(true);
+  };
+
+  const handleEditFormChange = (field: string, value: string) => {
+    setEditFormData(prev => ({
+      ...prev,
+      [field]: value
+    }));
+  };
+
+  const handleSaveEdit = async () => {
+    if (!selectedRecord) return;
+
+    setSaving(true);
+    try {
+      // Convert datetime-local format back to ISO
+      const formatDateTimeToISO = (datetimeLocal: string) => {
+        if (!datetimeLocal) return null;
+        return new Date(datetimeLocal).toISOString();
+      };
+
+      const updateData = {
+        date: editFormData.date,
+        check_in_time: formatDateTimeToISO(editFormData.check_in_time),
+        check_out_time: formatDateTimeToISO(editFormData.check_out_time),
+        break_in_time: formatDateTimeToISO(editFormData.break_in_time),
+        break_out_time: formatDateTimeToISO(editFormData.break_out_time),
+        check_in_location: editFormData.check_in_location,
+        check_out_location: editFormData.check_out_location,
+        check_in_latitude: editFormData.check_in_latitude,
+        check_in_longitude: editFormData.check_in_longitude,
+        check_out_latitude: editFormData.check_out_latitude,
+        check_out_longitude: editFormData.check_out_longitude,
+        approved_check_in: editFormData.approved_check_in,
+        approved_check_out: editFormData.approved_check_out,
+        approved_break_in: editFormData.approved_break_in,
+        approved_break_out: editFormData.approved_break_out,
+        notes: editFormData.notes
+      };
+
+      console.log('📤 Sending update:', updateData);
+
+      const response = await fetch(`https://api.bumpnqweb.my.id/api/attendance/${selectedRecord.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(updateData)
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to update attendance');
+      }
+
+      const result = await response.json();
+      console.log('✅ Update successful:', result);
+
+      alert('Attendance record updated successfully!');
+      setShowEditModal(false);
+      fetchAttendance(); // Reload data
+    } catch (error: any) {
+      console.error('❌ Error updating attendance:', error);
+      alert(`Failed to update: ${error.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // =================== END EDIT FUNCTIONS ===================
 
   const handleDelete = async (id: number) => {
     if (!window.confirm("Are you sure you want to delete this record?")) return;
@@ -171,7 +360,6 @@ export default function AttendanceManagementTable() {
     setExportLoading(true);
     
     try {
-      // Prepare data for export
       const exportData = filteredAttendance.map(record => ({
         'Employee ID': record.user.employee_id,
         'Employee Name': record.user.full_name,
@@ -191,7 +379,6 @@ export default function AttendanceManagementTable() {
         'Notes': record.notes || '-'
       }));
 
-      // Create summary data
       const totalRecords = filteredAttendance.length;
       const completeRecords = filteredAttendance.filter(record => record.check_out.time).length;
       const pendingRecords = filteredAttendance.filter(record => 
@@ -211,18 +398,14 @@ export default function AttendanceManagementTable() {
         { Metric: 'Completion Rate', Value: `${totalRecords > 0 ? ((completeRecords / totalRecords) * 100).toFixed(1) : 0}%` }
       ];
 
-      // Create workbook
       const wb = XLSX.utils.book_new();
       
-      // Add attendance data sheet
       const ws1 = XLSX.utils.json_to_sheet(exportData);
       XLSX.utils.book_append_sheet(wb, ws1, "Attendance Data");
       
-      // Add summary sheet
       const ws2 = XLSX.utils.json_to_sheet(summaryData);
       XLSX.utils.book_append_sheet(wb, ws2, "Summary");
 
-      // Generate filename
       const now = new Date();
       const dateRange = startDate && endDate 
         ? `${startDate}_to_${endDate}`
@@ -234,115 +417,12 @@ export default function AttendanceManagementTable() {
       
       const filename = `attendance_report_${dateRange}_${now.getFullYear()}${(now.getMonth() + 1).toString().padStart(2, '0')}${now.getDate().toString().padStart(2, '0')}.xlsx`;
       
-      // Save file
       XLSX.writeFile(wb, filename);
       
       alert(`Report exported successfully as ${filename}`);
     } catch (error) {
       console.error('Error exporting to Excel:', error);
       alert('Failed to export report. Please try again.');
-    } finally {
-      setExportLoading(false);
-    }
-  };
-
-  const exportMonthlyReport = (year: number, month: number) => {
-    setExportLoading(true);
-    
-    try {
-      // Filter data for specific month
-      const monthlyData = attendance.filter(record => {
-        const recordDate = new Date(record.date);
-        return recordDate.getFullYear() === year && recordDate.getMonth() === month - 1;
-      });
-
-      if (monthlyData.length === 0) {
-        alert(`No data found for ${month}/${year}`);
-        setExportLoading(false);
-        return;
-      }
-
-      // Group by employee
-      const employeeData = monthlyData.reduce((acc, record) => {
-        const key = record.user.employee_id;
-        if (!acc[key]) {
-          acc[key] = {
-            employee_id: record.user.employee_id,
-            full_name: record.user.full_name,
-            records: []
-          };
-        }
-        acc[key].records.push(record);
-        return acc;
-      }, {} as any);
-
-      // Create detailed report
-      const detailedData: any[] = [];
-      
-      Object.values(employeeData).forEach((emp: any) => {
-        emp.records.forEach((record: AttendanceRecord) => {
-          detailedData.push({
-            'Employee ID': record.user.employee_id,
-            'Employee Name': record.user.full_name,
-            'Date': formatDate(record.date),
-            'Check In': formatTime(record.check_in.time),
-            'Check Out': formatTime(record.check_out.time),
-            'Working Hours': calculateWorkingHours(record.check_in.time, record.check_out.time),
-            'Status': getOverallStatus(record).text,
-            'Notes': record.notes || '-'
-          });
-        });
-      });
-
-      // Create employee summary
-      const employeeSummary = Object.values(employeeData).map((emp: any) => {
-        const totalDays = emp.records.length;
-        const completeDays = emp.records.filter((r: AttendanceRecord) => r.check_out.time).length;
-        const totalWorkingMinutes = emp.records.reduce((total: number, record: AttendanceRecord) => {
-          if (record.check_in.time && record.check_out.time) {
-            const checkIn = new Date(record.check_in.time);
-            const checkOut = new Date(record.check_out.time);
-            return total + (checkOut.getTime() - checkIn.getTime()) / (1000 * 60);
-          }
-          return total;
-        }, 0);
-        
-        const avgWorkingHours = totalWorkingMinutes > 0 ? (totalWorkingMinutes / 60 / completeDays).toFixed(2) : '0';
-
-        return {
-          'Employee ID': emp.employee_id,
-          'Employee Name': emp.full_name,
-          'Total Days': totalDays,
-          'Complete Days': completeDays,
-          'Attendance Rate': `${totalDays > 0 ? ((completeDays / totalDays) * 100).toFixed(1) : 0}%`,
-          'Total Working Hours': `${(totalWorkingMinutes / 60).toFixed(2)}h`,
-          'Average Daily Hours': `${avgWorkingHours}h`
-        };
-      });
-
-      // Create workbook
-      const wb = XLSX.utils.book_new();
-      
-      // Add detailed data sheet
-      const ws1 = XLSX.utils.json_to_sheet(detailedData);
-      XLSX.utils.book_append_sheet(wb, ws1, "Daily Attendance");
-      
-      // Add employee summary sheet
-      const ws2 = XLSX.utils.json_to_sheet(employeeSummary);
-      XLSX.utils.book_append_sheet(wb, ws2, "Employee Summary");
-
-      // Generate filename
-      const monthNames = ['January', 'February', 'March', 'April', 'May', 'June',
-        'July', 'August', 'September', 'October', 'November', 'December'];
-      const filename = `monthly_report_${monthNames[month - 1]}_${year}.xlsx`;
-      
-      // Save file
-      XLSX.writeFile(wb, filename);
-      
-      alert(`Monthly report for ${monthNames[month - 1]} ${year} exported successfully!`);
-    } catch (error) {
-      console.error('Error exporting monthly report:', error);
-      alert('Failed to export monthly report. Please try again.');
     } finally {
       setExportLoading(false);
     }
@@ -425,139 +505,6 @@ export default function AttendanceManagementTable() {
     return `${diffHours}h ${diffMins}m`;
   };
 
-  // Enhanced OpenStreetMap Component
-  const MapView: React.FC<{ latitude: number; longitude: number; title: string }> = ({ 
-    latitude, 
-    longitude, 
-    title 
-  }) => {
-    const [mapLoaded, setMapLoaded] = useState(false);
-    const [mapError, setMapError] = useState(false);
-
-    useEffect(() => {
-      let map: any = null;
-      
-      const loadLeaflet = async () => {
-        try {
-          if (typeof window !== 'undefined' && window.L) {
-            initMap();
-            return;
-          }
-
-          if (!document.querySelector('link[href*="leaflet.css"]')) {
-            const link = document.createElement('link');
-            link.rel = 'stylesheet';
-            link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-            link.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=';
-            link.crossOrigin = '';
-            document.head.appendChild(link);
-          }
-
-          if (!document.querySelector('script[src*="leaflet.js"]')) {
-            const script = document.createElement('script');
-            script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-            script.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';
-            script.crossOrigin = '';
-            
-            script.onload = () => {
-              setTimeout(initMap, 100);
-            };
-            
-            script.onerror = () => {
-              setMapError(true);
-            };
-            
-            document.head.appendChild(script);
-          } else {
-            setTimeout(initMap, 100);
-          }
-        } catch (error) {
-          console.error('Error loading Leaflet:', error);
-          setMapError(true);
-        }
-      };
-
-      const initMap = () => {
-        try {
-          const mapContainer = document.getElementById('map');
-          if (!mapContainer || !window.L) return;
-
-          mapContainer.innerHTML = '';
-
-          map = window.L.map('map', {
-            center: [latitude, longitude],
-            zoom: 16,
-            zoomControl: true,
-            attributionControl: true
-          });
-
-          window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '© <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          }).addTo(map);
-
-          const customIcon = window.L.divIcon({
-            html: '<div style="background-color: #3B82F6; width: 20px; height: 20px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>',
-            className: 'custom-marker',
-            iconSize: [20, 20],
-            iconAnchor: [10, 10]
-          });
-
-          window.L.marker([latitude, longitude], { icon: customIcon })
-            .addTo(map)
-            .bindPopup(`<strong>${title}</strong><br/>Lat: ${latitude}<br/>Lng: ${longitude}`)
-            .openPopup();
-
-          setMapLoaded(true);
-        } catch (error) {
-          console.error('Error initializing map:', error);
-          setMapError(true);
-        }
-      };
-
-      loadLeaflet();
-
-      return () => {
-        if (map) {
-          try {
-            map.remove();
-          } catch (error) {
-            console.error('Error removing map:', error);
-          }
-        }
-      };
-    }, [latitude, longitude, title]);
-
-    if (mapError) {
-      return (
-        <div className="h-72 w-full bg-gray-100 dark:bg-gray-700 rounded-lg border border-gray-300 flex items-center justify-center">
-          <div className="text-center text-gray-500 dark:text-gray-400">
-            <i className="fas fa-map-marked-alt text-2xl mb-2"></i>
-            <p>Unable to load map</p>
-            <p className="text-xs">Location: {latitude}, {longitude}</p>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="relative">
-        {!mapLoaded && (
-          <div className="absolute inset-0 bg-gray-100 dark:bg-gray-700 rounded-lg border border-gray-300 flex items-center justify-center z-10">
-            <div className="text-center text-gray-500 dark:text-gray-400">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mx-auto mb-2"></div>
-              <p>Loading map...</p>
-            </div>
-          </div>
-        )}
-        <div 
-          id="map" 
-          className="h-72 w-full rounded-lg border border-gray-300"
-        />
-      </div>
-    );
-  };
-
   if (loading) {
     return (
       <div className="flex justify-center items-center min-h-screen">
@@ -588,18 +535,33 @@ export default function AttendanceManagementTable() {
 
   return (
     <div className="p-6 bg-gray-50 min-h-screen dark:bg-gray-900">
+      {/* Header with Department Badge */}
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
-          Attendance Management
-        </h1>
+        <div className="flex items-center justify-between mb-2">
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+            Attendance Management
+          </h1>
+          {authUser?.department && (
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-gray-600 dark:text-gray-400">Viewing:</span>
+              <span className={`px-3 py-1 rounded-full text-sm font-medium ${
+                authUser.department.toUpperCase() === 'BUMPNQ'
+                  ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300'
+                  : 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300'
+              }`}>
+                <i className={`fas ${authUser.department.toUpperCase() === 'BUMPNQ' ? 'fa-globe' : 'fa-building'} mr-1`}></i>
+                {authUser.department.toUpperCase() === 'BUMPNQ' ? 'All Departments' : authUser.department}
+              </span>
+            </div>
+          )}
+        </div>
         <p className="text-gray-600 dark:text-gray-400">
           Track and manage employee attendance records with approval system
         </p>
       </div>
 
-      {/* Controls Section */}
+      {/* Controls */}
       <div className="space-y-4 mb-6">
-        {/* First Row - Basic Controls */}
         <div className="flex flex-col sm:flex-row gap-4">
           <button
             onClick={fetchAttendance}
@@ -618,9 +580,7 @@ export default function AttendanceManagementTable() {
           />
         </div>
 
-        {/* Second Row - Date Range and Export */}
         <div className="flex flex-col lg:flex-row gap-4 items-start lg:items-center">
-          {/* Date Range Filters */}
           <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-center">
             <label className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">
               Date Range:
@@ -630,7 +590,6 @@ export default function AttendanceManagementTable() {
               value={startDate}
               onChange={(e) => handleDateRangeFilter(e.target.value, endDate)}
               className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-800 dark:border-gray-600 dark:text-white"
-              placeholder="Start Date"
             />
             <span className="text-gray-500 dark:text-gray-400">to</span>
             <input
@@ -638,7 +597,6 @@ export default function AttendanceManagementTable() {
               value={endDate}
               onChange={(e) => handleDateRangeFilter(startDate, e.target.value)}
               className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-800 dark:border-gray-600 dark:text-white"
-              placeholder="End Date"
             />
             {(startDate || endDate) && (
               <button
@@ -650,7 +608,6 @@ export default function AttendanceManagementTable() {
             )}
           </div>
 
-          {/* Export Controls */}
           <div className="flex flex-col sm:flex-row gap-2 ml-auto">
             <button
               onClick={exportToExcel}
@@ -662,81 +619,13 @@ export default function AttendanceManagementTable() {
               ) : (
                 <i className="fas fa-file-excel"></i>
               )}
-              Export Filtered Data
+              Export Data
             </button>
-
-            <div className="relative group">
-              <button
-                disabled={exportLoading}
-                className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors font-medium flex items-center gap-2"
-              >
-                {exportLoading ? (
-                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                ) : (
-                  <i className="fas fa-calendar-alt"></i>
-                )}
-                Monthly Report
-                <i className="fas fa-chevron-down text-xs"></i>
-              </button>
-              
-              {/* Dropdown Menu */}
-              <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-600 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-10">
-                <div className="p-2">
-                  {/* Current Year */}
-                  <div className="text-xs font-medium text-gray-500 dark:text-gray-400 px-2 py-1">
-                    {new Date().getFullYear()}
-                  </div>
-                  {Array.from({ length: 12 }, (_, i) => {
-                    const month = i + 1;
-                    const monthName = new Date(2024, i).toLocaleDateString('en-US', { month: 'long' });
-                    return (
-                      <button
-                        key={month}
-                        onClick={() => exportMonthlyReport(new Date().getFullYear(), month)}
-                        className="w-full text-left px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
-                      >
-                        {monthName} {new Date().getFullYear()}
-                      </button>
-                    );
-                  })}
-                  
-                  {/* Previous Year */}
-                  <div className="text-xs font-medium text-gray-500 dark:text-gray-400 px-2 py-1 mt-2 border-t border-gray-200 dark:border-gray-600">
-                    {new Date().getFullYear() - 1}
-                  </div>
-                  {Array.from({ length: 12 }, (_, i) => {
-                    const month = i + 1;
-                    const year = new Date().getFullYear() - 1;
-                    const monthName = new Date(2024, i).toLocaleDateString('en-US', { month: 'long' });
-                    return (
-                      <button
-                        key={`${year}-${month}`}
-                        onClick={() => exportMonthlyReport(year, month)}
-                        className="w-full text-left px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
-                      >
-                        {monthName} {year}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
           </div>
         </div>
-
-        {/* Filter Status */}
-        {(startDate || endDate || searchTerm) && (
-          <div className="text-sm text-gray-600 dark:text-gray-400 bg-blue-50 dark:bg-blue-900/20 p-3 rounded-lg">
-            <span className="font-medium">Active Filters:</span>
-            {searchTerm && <span className="ml-2">Search: "{searchTerm}"</span>}
-            {startDate && <span className="ml-2">From: {formatDate(startDate)}</span>}
-            {endDate && <span className="ml-2">To: {formatDate(endDate)}</span>}
-            <span className="ml-2">• Showing {filteredAttendance.length} of {attendance.length} records</span>
-          </div>
-        )}
       </div>
 
-      {/* Stats Section */}
+      {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-6">
         <div className="bg-white dark:bg-gray-800 rounded-lg p-4 border border-gray-200 dark:border-gray-700">
           <div className="flex items-center">
@@ -770,7 +659,7 @@ export default function AttendanceManagementTable() {
               <i className="fas fa-clock text-yellow-600 dark:text-yellow-400"></i>
             </div>
             <div className="ml-3">
-              <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Pending Review</p>
+              <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Pending</p>
               <p className="text-lg font-bold text-gray-900 dark:text-white">
                 {filteredAttendance.filter(record => 
                   [record.check_in.status, record.check_out.status, record.break_in.status, record.break_out.status]
@@ -833,7 +722,7 @@ export default function AttendanceManagementTable() {
               {filteredAttendance.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
-                    {searchTerm || startDate || endDate ? 'No attendance records found matching your criteria' : 'No attendance records found'}
+                    No attendance records found
                   </td>
                 </tr>
               ) : (
@@ -868,33 +757,15 @@ export default function AttendanceManagementTable() {
                         <Badge className={getStatusBadge(record.check_in.status)}>
                           {record.check_in.status}
                         </Badge>
-                        {record.check_in.latitude && record.check_in.longitude && (
-                          <button
-                            className="block text-xs text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 mt-1"
-                            onClick={() => handleShowMap(record, 'check_in')}
-                          >
-                            View Location
-                          </button>
-                        )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm text-gray-900 dark:text-white">
                           {formatTime(record.check_out.time)}
                         </div>
                         {record.check_out.time && (
-                          <>
-                            <Badge className={getStatusBadge(record.check_out.status)}>
-                              {record.check_out.status}
-                            </Badge>
-                            {record.check_out.latitude && record.check_out.longitude && (
-                              <button
-                                className="block text-xs text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 mt-1"
-                                onClick={() => handleShowMap(record, 'check_out')}
-                              >
-                                View Location
-                              </button>
-                            )}
-                          </>
+                          <Badge className={getStatusBadge(record.check_out.status)}>
+                            {record.check_out.status}
+                          </Badge>
                         )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
@@ -916,74 +787,12 @@ export default function AttendanceManagementTable() {
                             Detail
                           </button>
                           
-                          {/* Approve/Reject buttons for pending actions */}
-                          {record.check_in.status === 'Pending' && (
-                            <>
-                              <button
-                                className="px-2 py-1 text-xs font-medium text-green-600 bg-green-50 rounded-md hover:bg-green-100 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/40 transition-colors"
-                                onClick={() => handleApproveReject(record.id, 'check_in', 'Approved')}
-                              >
-                                ✓ In
-                              </button>
-                              <button
-                                className="px-2 py-1 text-xs font-medium text-red-600 bg-red-50 rounded-md hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 transition-colors"
-                                onClick={() => handleApproveReject(record.id, 'check_in', 'Rejected')}
-                              >
-                                ✕ In
-                              </button>
-                            </>
-                          )}
-                          
-                          {record.check_out.time && record.check_out.status === 'Pending' && (
-                            <>
-                              <button
-                                className="px-2 py-1 text-xs font-medium text-green-600 bg-green-50 rounded-md hover:bg-green-100 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/40 transition-colors"
-                                onClick={() => handleApproveReject(record.id, 'check_out', 'Approved')}
-                              >
-                                ✓ Out
-                              </button>
-                              <button
-                                className="px-2 py-1 text-xs font-medium text-red-600 bg-red-50 rounded-md hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 transition-colors"
-                                onClick={() => handleApproveReject(record.id, 'check_out', 'Rejected')}
-                              >
-                                ✕ Out
-                              </button>
-                            </>
-                          )}
-
-                          {record.break_in.time && record.break_in.status === 'Pending' && (
-                            <>
-                              <button
-                                className="px-2 py-1 text-xs font-medium text-green-600 bg-green-50 rounded-md hover:bg-green-100 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/40 transition-colors"
-                                onClick={() => handleApproveReject(record.id, 'break_in', 'Approved')}
-                              >
-                                ✓ Br-In
-                              </button>
-                              <button
-                                className="px-2 py-1 text-xs font-medium text-red-600 bg-red-50 rounded-md hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 transition-colors"
-                                onClick={() => handleApproveReject(record.id, 'break_in', 'Rejected')}
-                              >
-                                ✕ Br-In
-                              </button>
-                            </>
-                          )}
-
-                          {record.break_out.time && record.break_out.status === 'Pending' && (
-                            <>
-                              <button
-                                className="px-2 py-1 text-xs font-medium text-green-600 bg-green-50 rounded-md hover:bg-green-100 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/40 transition-colors"
-                                onClick={() => handleApproveReject(record.id, 'break_out', 'Approved')}
-                              >
-                                ✓ Br-Out
-                              </button>
-                              <button
-                                className="px-2 py-1 text-xs font-medium text-red-600 bg-red-50 rounded-md hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 transition-colors"
-                                onClick={() => handleApproveReject(record.id, 'break_out', 'Rejected')}
-                              >
-                                ✕ Br-Out
-                              </button>
-                            </>
-                          )}
+                          <button
+                            className="px-2 py-1 text-xs font-medium text-purple-600 bg-purple-50 rounded-md hover:bg-purple-100 dark:bg-purple-900/20 dark:text-purple-400 dark:hover:bg-purple-900/40 transition-colors"
+                            onClick={() => handleEdit(record)}
+                          >
+                            Edit
+                          </button>
                           
                           <button
                             className="px-2 py-1 text-xs font-medium text-red-600 bg-red-50 rounded-md hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 transition-colors"
@@ -1002,7 +811,7 @@ export default function AttendanceManagementTable() {
         </div>
       </div>
 
-      {/* Detail Modal */}
+      {/* =================== DETAIL MODAL =================== */}
       {showDetailModal && selectedRecord && (
         <div className="fixed inset-0 flex items-center justify-center z-50 bg-gray-900 bg-opacity-50 p-4">
           <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto dark:bg-gray-800">
@@ -1075,6 +884,15 @@ export default function AttendanceManagementTable() {
                         </div>
                       </div>
                     )}
+                    {selectedRecord.check_in.latitude && selectedRecord.check_in.longitude && (
+                      <button
+                        className="text-sm text-blue-600 hover:text-blue-800 dark:text-blue-400"
+                        onClick={() => handleShowMap(selectedRecord, 'check_in')}
+                      >
+                        <i className="fas fa-map-marker-alt mr-1"></i>
+                        View on Map
+                      </button>
+                    )}
                     {selectedRecord.check_in.image && (
                       <div>
                         <span className="font-medium text-gray-700 dark:text-gray-300">Image:</span>
@@ -1139,6 +957,15 @@ export default function AttendanceManagementTable() {
                             {selectedRecord.check_out.location}
                           </div>
                         </div>
+                      )}
+                      {selectedRecord.check_out.latitude && selectedRecord.check_out.longitude && (
+                        <button
+                          className="text-sm text-blue-600 hover:text-blue-800 dark:text-blue-400"
+                          onClick={() => handleShowMap(selectedRecord, 'check_out')}
+                        >
+                          <i className="fas fa-map-marker-alt mr-1"></i>
+                          View on Map
+                        </button>
                       )}
                       {selectedRecord.check_out.image && (
                         <div>
@@ -1311,7 +1138,7 @@ export default function AttendanceManagementTable() {
         </div>
       )}
 
-      {/* Map Modal */}
+      {/* =================== MAP MODAL =================== */}
       {showMapModal && selectedMapData && selectedRecord && (
         <div className="fixed inset-0 flex items-center justify-center z-50 bg-gray-900 bg-opacity-50 p-4">
           <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-2xl max-h-[80vh] overflow-y-auto dark:bg-gray-800">
@@ -1331,11 +1158,13 @@ export default function AttendanceManagementTable() {
               </div>
             </div>
             
-            <MapView
-              latitude={selectedMapData.latitude}
-              longitude={selectedMapData.longitude}
-              title={selectedMapData.title}
-            />
+            <div className="h-72 w-full bg-gray-100 dark:bg-gray-700 rounded-lg border border-gray-300 flex items-center justify-center">
+              <div className="text-center text-gray-500 dark:text-gray-400">
+                <i className="fas fa-map-marked-alt text-4xl mb-2"></i>
+                <p className="font-medium">Map View</p>
+                <p className="text-xs mt-2">Location: {selectedMapData.latitude}, {selectedMapData.longitude}</p>
+              </div>
+            </div>
             
             <div className="flex justify-end gap-3 mt-6">
               <button
@@ -1357,13 +1186,191 @@ export default function AttendanceManagementTable() {
           </div>
         </div>
       )}
+
+      {/* =================== EDIT MODAL =================== */}
+      {showEditModal && selectedRecord && (
+        <div className="fixed inset-0 flex items-center justify-center z-50 bg-gray-900 bg-opacity-50 p-4">
+          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto dark:bg-gray-800">
+            <h2 className="text-lg font-bold mb-4 text-gray-900 dark:text-white">
+              Edit Attendance Record
+            </h2>
+            
+            <div className="space-y-4">
+              {/* Employee Info (Read-only) */}
+              <div className="bg-gray-50 dark:bg-gray-700 p-4 rounded-lg">
+                <h3 className="font-semibold text-gray-900 dark:text-white mb-2">Employee Information</h3>
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  {selectedRecord.user.full_name} ({selectedRecord.user.employee_id})
+                </p>
+              </div>
+
+              {/* Date */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Date
+                </label>
+                <input
+                  type="date"
+                  value={editFormData.date}
+                  onChange={(e) => handleEditFormChange('date', e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                />
+              </div>
+
+              {/* Check In */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Check In Time
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={editFormData.check_in_time}
+                    onChange={(e) => handleEditFormChange('check_in_time', e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Check In Status
+                  </label>
+                  <select
+                    value={editFormData.approved_check_in}
+                    onChange={(e) => handleEditFormChange('approved_check_in', e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                  >
+                    <option value="Pending">Pending</option>
+                    <option value="Approved">Approved</option>
+                    <option value="Rejected">Rejected</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Check Out */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Check Out Time
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={editFormData.check_out_time}
+                    onChange={(e) => handleEditFormChange('check_out_time', e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Check Out Status
+                  </label>
+                  <select
+                    value={editFormData.approved_check_out}
+                    onChange={(e) => handleEditFormChange('approved_check_out', e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                  >
+                    <option value="Pending">Pending</option>
+                    <option value="Approved">Approved</option>
+                    <option value="Rejected">Rejected</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Break Times */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Break Out Time
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={editFormData.break_out_time}
+                    onChange={(e) => handleEditFormChange('break_out_time', e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Break In Time
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={editFormData.break_in_time}
+                    onChange={(e) => handleEditFormChange('break_in_time', e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              {/* Location Fields */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Check In Location
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.check_in_location}
+                    onChange={(e) => handleEditFormChange('check_in_location', e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                    placeholder="e.g., Main Office"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Check Out Location
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.check_out_location}
+                    onChange={(e) => handleEditFormChange('check_out_location', e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                    placeholder="e.g., Main Office"
+                  />
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Notes
+                </label>
+                <textarea
+                  value={editFormData.notes}
+                  onChange={(e) => handleEditFormChange('notes', e.target.value)}
+                  rows={3}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                  placeholder="Add any notes..."
+                />
+              </div>
+            </div>
+            
+            <div className="flex justify-end gap-3 mt-6">
+              <button
+                className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200 dark:bg-gray-600 dark:text-gray-300 dark:hover:bg-gray-500"
+                onClick={() => setShowEditModal(false)}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+              <button
+                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed"
+                onClick={handleSaveEdit}
+                disabled={saving}
+              >
+                {saving ? (
+                  <span className="flex items-center gap-2">
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                    Saving...
+                  </span>
+                ) : (
+                  'Save Changes'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* =================== END EDIT MODAL =================== */}
     </div>
   );
-}
-
-// Global type declaration for Leaflet
-declare global {
-  interface Window {
-    L: any;
-  }
 }
